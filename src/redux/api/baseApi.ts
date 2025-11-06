@@ -1,0 +1,119 @@
+import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import { setTokens, clearCredentials } from "../slices/auth.slice";
+import { cookies } from "@/utils/cookies";
+
+interface RefreshResponse {
+  data?: {
+    data?: {
+      accessToken?: string;
+    };
+  };
+}
+
+const rawBaseQuery = fetchBaseQuery({
+  baseUrl: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3004',
+  credentials: "include",
+  prepareHeaders: (headers) => {
+    // Get token from cookies instead of Redux state
+    const token = cookies.get('accessToken');
+    if (token) {
+      headers.set("authorization", `Bearer ${token}`);
+    }
+    return headers;
+  },
+});
+
+const baseQueryWithReauth: typeof rawBaseQuery = async (args, api, extra) => {
+  let result = await rawBaseQuery(args, api, extra);
+
+  if (result.error && "status" in result.error && result.error.status === 401) {
+    // Get refresh token from cookies
+    const refreshToken = cookies.get('refreshToken');
+    if (!refreshToken) {
+      api.dispatch(clearCredentials());
+      return result;
+    }
+
+    const refresh = await rawBaseQuery(
+      { url: "/auth/refresh", method: "POST", body: { refreshToken } },
+      api,
+      extra
+    );
+
+    const newAccess = (refresh as RefreshResponse)?.data?.data?.accessToken;
+    if (newAccess) {
+      // Update access token in cookie
+      api.dispatch(setTokens({ access_token: newAccess, refresh_token: refreshToken }));
+      result = await rawBaseQuery(args, api, extra);
+    } else {
+      api.dispatch(clearCredentials());
+    }
+  }
+
+  return result;
+};
+
+export const baseApi = createApi({
+  reducerPath: "api",
+  baseQuery: baseQueryWithReauth,
+  tagTypes: [
+    "Auth",
+    "User",
+    "UserProfile",
+    "UserPosts",
+    "UserDrafts",
+    "UserBookmarks",
+    "UserFollowers",
+    "UserFollowing",
+    "UserNotifications",
+    "Post",
+    "PostComments",
+    "PostMedia",
+    "PostTags",
+    "PostReactions",
+    "CommentReply",
+    "CommentRepliesByComment",
+    "Bookmark",
+    "BookmarksByUser",
+    "Reaction",
+    "ReactionsByPost",
+    "Tag",
+    "TagPosts",
+    "Category",
+    "CategoryPosts",
+    "CategoryFollowers",
+    "Media",
+    "MediaByUser",
+    "Draft",
+    "DraftsByUser",
+    "Notification",
+    "NotificationsByUser",
+    "Question",
+    "Answer",
+    "AnswersByQuestion",
+    "AuthorFollower", 
+    "AuthorFollowers", 
+    "AuthorFollowing",
+    "View",
+    "ViewsByUser",
+    "ViewsByViewable",
+    "Backup",
+    "Role",
+    "Permission",
+    "Company",
+    "CompanySettings",
+    "Invoice",
+    "InvoiceStats",
+    "Customer",
+    "Item",
+    "Category",
+    "Payment",
+    "VatSetting",
+    "Template",
+    "Account",
+    "JournalEntry",
+    "TrialBalance",
+    "BalanceSheet",
+  ],
+  endpoints: () => ({}),
+});
